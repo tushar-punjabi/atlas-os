@@ -1,0 +1,176 @@
+// Atlas OS — Core schema
+//
+// Design notes worth arguing with:
+//
+// 1. Every module-owned table carries `organizationId`. Prisma bypasses
+//    Postgres RLS entirely, so tenancy is enforced in `requireOrg()` and
+//    nowhere else. That is a single point of failure — treat it as such.
+//    Every query goes through the scoped client. No exceptions, no shortcuts.
+//
+// 2. Money is Decimal(12,2). Never Float. This is not negotiable and you
+//    will not notice the bug until an invoice is off by a cent.
+//
+// 3. ModuleInstallation is the ONLY core table that knows modules exist,
+//    and it knows them by opaque slug. The core never has a `crmContact`
+//    foreign key. Modules own their tables; core owns the registry.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  GUEST
+  EMPLOYEE
+  MANAGER
+  ADMIN
+  OWNER
+}
+
+enum InstallStatus {
+  INSTALLING
+  READY
+  FAILED
+  DISABLED
+}
+
+/* ------------------------------------------------------------------ */
+/* Identity                                                            */
+/* ------------------------------------------------------------------ */
+
+model User {
+  id            String       @id @default(cuid())
+  email         String       @unique
+  name          String?
+  image         String?
+  emailVerified DateTime?
+  accounts      Account[]
+  sessions      Session[]
+  memberships   Membership[]
+  auditEvents   AuditEvent[]
+  createdAt     DateTime     @default(now())
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+/* ------------------------------------------------------------------ */
+/* Tenancy                                                             */
+/* ------------------------------------------------------------------ */
+
+model Organization {
+  id            String               @id @default(cuid())
+  name          String
+  slug          String               @unique
+  memberships   Membership[]
+  installations ModuleInstallation[]
+  settings      ModuleSetting[]
+  auditEvents   AuditEvent[]
+  createdAt     DateTime             @default(now())
+}
+
+model Membership {
+  id             String       @id @default(cuid())
+  userId         String
+  organizationId String
+  role           Role         @default(EMPLOYEE)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdAt      DateTime     @default(now())
+
+  @@unique([userId, organizationId])
+  @@index([organizationId])
+}
+
+/* ------------------------------------------------------------------ */
+/* Module system                                                       */
+/* ------------------------------------------------------------------ */
+
+model ModuleInstallation {
+  id             String        @id @default(cuid())
+  organizationId String
+  /// Opaque. The core never validates this against a hardcoded list —
+  /// the registry does, at runtime. That's what lets modules ship
+  /// independently of core migrations.
+  slug           String
+  version        String
+  status         InstallStatus @default(INSTALLING)
+  enabled        Boolean       @default(true)
+  installedById  String?
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  installedAt    DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@unique([organizationId, slug])
+  @@index([organizationId, enabled])
+}
+
+/// Namespaced per-module config. Keeps module settings OUT of core tables,
+/// so a module can add a setting without a core migration.
+model ModuleSetting {
+  id             String       @id @default(cuid())
+  organizationId String
+  slug           String
+  key            String
+  value          Json
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([organizationId, slug, key])
+  @@index([organizationId, slug])
+}
+
+/* ------------------------------------------------------------------ */
+/* Audit                                                               */
+/* ------------------------------------------------------------------ */
+
+model AuditEvent {
+  id             String       @id @default(cuid())
+  organizationId String
+  actorId        String?
+  /// e.g. "module.installed", "crm.contact.deleted"
+  event          String
+  meta           Json?
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  actor          User?        @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  at             DateTime     @default(now())
+
+  @@index([organizationId, at])
+  @@index([organizationId, event])
+}

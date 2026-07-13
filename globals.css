@@ -1,0 +1,55 @@
+@import "tailwindcss";
+
+/*
+ * Atlas design tokens.
+ * Dark is the default, not a theme toggle — this is an operations surface
+ * people keep open all day next to a terminal.
+ */
+@theme {
+  --color-void: #070d14;        /* page */
+  --color-navy: #0d1b2a;        /* Atlas brand navy — surfaces */
+  --color-slate-1: #142433;     /* raised surface */
+  --color-slate-2: #1e3345;     /* border / hairline */
+  --color-cyan: #3ecfcf;        /* Atlas brand accent */
+  --color-cyan-dim: #1f6f70;
+  --color-ink: #e9f1f7;         /* primary text */
+  --color-muted: #7d95a8;       /* secondary text */
+  --color-danger: #e5646d;
+  --color-warn: #e8a33d;
+
+  --font-display: "Playfair Display", ui-serif, Georgia, serif;
+  --font-sans: "Outfit", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --radius-card: 14px;
+}
+
+html { color-scheme: dark; }
+
+body {
+  background: var(--color-void);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Quality floor, not decoration. */
+:focus-visible {
+  outline: 2px solid var(--color-cyan);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* The one flourish: a capability wire that draws itself when a card mounts. */
+@keyframes wire {
+  from { stroke-dashoffset: 24; opacity: 0; }
+  to   { stroke-dashoffset: 0; opacity: 1; }
+}
+.wire { stroke-dasharray: 24; animation: wire 600ms ease-out forwards; }
